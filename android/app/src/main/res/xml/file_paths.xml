@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 分享用的图片写在 cacheDir/images 下 -->
+    <cache-path name="images" path="images/" />
+    <files-path name="files" path="." />
+</paths>
