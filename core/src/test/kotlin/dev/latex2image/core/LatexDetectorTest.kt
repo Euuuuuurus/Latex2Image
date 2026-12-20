@@ -3,6 +3,7 @@ package dev.latex2image.core
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
@@ -104,5 +105,23 @@ class LatexDetectorTest {
     fun greekAndMatrixExamples() {
         val alpha = "\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}"
         assertEquals(alpha, firstLatex("矩阵 \$\$" + alpha + "\$\$"))
+    }
+
+    @Test
+    fun autoPaletteIsStableAndAdaptsToTheme() {
+        val light = AutoPalette.forFormula("\\frac{1}{2}", darkTheme = false)
+        val dark = AutoPalette.forFormula("\\frac{1}{2}", darkTheme = true)
+        assertEquals(3, light.size)
+        assertEquals(light, AutoPalette.forFormula("\\frac{1}{2}", darkTheme = false))
+        assertNotEquals(light, dark)
+        assertTrue(AutoPalette.backgroundForTheme(true) != AutoPalette.backgroundForTheme(false))
+        assertTrue(AutoPalette.autoOutlineForTheme(true) != AutoPalette.autoOutlineForTheme(false))
+    }
+
+    @Test
+    fun autoPaletteColorsDifferAcrossFormulas() {
+        val a = AutoPalette.forFormula("x^2", darkTheme = false)
+        val b = AutoPalette.forFormula("\\frac{1}{2}", darkTheme = false)
+        assertTrue(a != b)
     }
 }

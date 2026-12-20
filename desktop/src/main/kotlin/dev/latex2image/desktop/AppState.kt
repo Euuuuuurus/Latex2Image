@@ -1,5 +1,6 @@
 package dev.latex2image.desktop
 
+import dev.latex2image.core.AutoPalette
 import dev.latex2image.core.LatexCandidate
 import java.awt.Color
 import java.beans.PropertyChangeListener
@@ -78,14 +79,12 @@ class AppState(
             return false
         }
 
-        val bg = backgroundFor(settings.background)
-        val fg = Color(settings.foregroundRgb)
         val out = ArrayList<LatexRenderer.Rendered>(cands.size)
         var err: String? = null
 
         for (c in cands) {
             try {
-                out += renderer.render(c.latex, c.displayMode, settings.scale, fg, bg)
+                out += renderer.render(c.latex, c.displayMode, settings.scale, styleFor(c.latex))
             } catch (e: Throwable) {
                 if (err == null) {
                     err = "${c.latex.take(40)} → ${e.message ?: e.javaClass.simpleName}"
@@ -105,13 +104,44 @@ class AppState(
         return out.isNotEmpty()
     }
 
-    /** 设置（缩放/颜色/背景）变更后重渲染当前文本。 */
+    /** 设置（缩放/主题/颜色/描边）变更后重渲染当前文本。 */
     fun rerender() = handleText(rawText)
 
-    private fun backgroundFor(name: String): Color? = when (name) {
+    private fun styleFor(latex: String): LatexRenderer.RenderStyle {
+        val darkUi = UiTheme.current().dark
+        val bg = backgroundFor(settings.background, darkUi)
+        val bgLuminance = bg?.let { AutoPalette.luminance(0xFF000000.toInt() or it.rgb) }
+        val autoDark = bgLuminance?.let { it < 0.5 } ?: darkUi
+
+        val colors = if (settings.autoColor) {
+            AutoPalette.forFormula(latex, autoDark).map { Color(it) }
+        } else if (settings.foregroundRgb == settings.accentRgb) {
+            listOf(Color(settings.foregroundRgb))
+        } else {
+            listOf(Color(settings.foregroundRgb), Color(settings.accentRgb))
+        }
+
+        val outlineWidth = if (settings.outlineEnabled) settings.outlineWidth.toFloat() else 0f
+        val outlineColor = when {
+            outlineWidth <= 0f -> null
+            settings.outlineAuto -> Color(AutoPalette.autoOutlineForTheme(darkUi, bgLuminance))
+            else -> Color(settings.outlineRgb)
+        }
+
+        return LatexRenderer.RenderStyle(
+            colors = colors,
+            background = bg,
+            outlineColor = outlineColor,
+            outlineWidth = outlineWidth,
+        )
+    }
+
+    private fun backgroundFor(name: String, darkUi: Boolean): Color? = when (name) {
+        "transparent" -> null
         "white" -> Color.WHITE
-        "dark" -> Color(0x1E1F22)
-        else -> null
+        "dark" -> Color(AutoPalette.backgroundForTheme(true))
+        "custom" -> Color(settings.backgroundRgb)
+        else -> Color(AutoPalette.backgroundForTheme(darkUi))
     }
 
     companion object {

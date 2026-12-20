@@ -5,12 +5,22 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +31,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
 import dev.latex2image.android.LatexImageRenderer.Rendered
+import dev.latex2image.core.AutoPalette
 import dev.latex2image.core.LatexDetector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,6 +54,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var input: TextInputEditText
     private lateinit var results: LinearLayout
     private lateinit var statusText: TextView
+
+    private lateinit var autoColorSwitch: MaterialSwitch
+    private lateinit var outlineSwitch: MaterialSwitch
+    private lateinit var outlineSeek: SeekBar
+    private lateinit var outlineWidthText: TextView
+    private lateinit var backgroundSpinner: Spinner
+    private lateinit var foregroundButton: MaterialButton
+    private lateinit var accentButton: MaterialButton
+    private lateinit var outlineButton: MaterialButton
+    private lateinit var backgroundButton: MaterialButton
+    private var updatingStyleUi = false
+
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val styleRerender = Runnable { rerenderCurrentNow() }
 
     private var rendered: List<Rendered> = emptyList()
     private var renderJob: Job? = null
@@ -105,6 +130,13 @@ class MainActivity : AppCompatActivity() {
             clearResults()
         }
 
+        bindStyleControls()
+        savedInstanceState?.getString(STATE_INPUT)?.takeIf { it.isNotBlank() }?.let { text ->
+            input.setText(text)
+            lastHandled = text
+            lastObservedClipboard = Clipper.readText(this)
+            renderText(text)
+        }
         refreshStatus()
     }
 
@@ -136,10 +168,20 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        uiHandler.removeCallbacks(styleRerender)
+        super.onDestroy()
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_INPUT, input.text?.toString())
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         hasWindowFocusNow = hasFocus
         if (hasFocus) captureOnWindowFocus()
+        if (hasFocus) syncStyleButtons()
     }
 
     /**
@@ -204,6 +246,238 @@ class MainActivity : AppCompatActivity() {
         renderText(text)
     }
 
+    // ---------- 样式控制 ----------
+
+    private fun bindStyleControls() {
+        autoColorSwitch = findViewById(R.id.swAutoColor)
+        outlineSwitch = findViewById(R.id.swOutline)
+        outlineSeek = findViewById(R.id.seekOutline)
+        outlineWidthText = findViewById(R.id.txtOutlineWidth)
+        backgroundSpinner = findViewById(R.id.spBackground)
+        foregroundButton = findViewById(R.id.btnForeground)
+        accentButton = findViewById(R.id.btnAccent)
+        outlineButton = findViewById(R.id.btnOutlineColor)
+        backgroundButton = findViewById(R.id.btnBackgroundColor)
+
+        val adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            resources.getStringArray(R.array.background_modes),
+        ).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        backgroundSpinner.adapter = adapter
+
+        updatingStyleUi = true
+        autoColorSwitch.isChecked = prefs.autoColor
+        outlineSwitch.isChecked = prefs.outlineEnabled
+        val width = prefs.outlineWidth.coerceIn(1, 8)
+        outlineSeek.progress = width - 1
+        outlineWidthText.text = getString(R.string.outline_width_format, width)
+        outlineSeek.isEnabled = prefs.outlineEnabled
+        val bgMode = prefs.backgroundMode
+        backgroundSpinner.setSelection(BACKGROUND_MODES.indexOf(bgMode).let { if (it < 0) 0 else it })
+        updatingStyleUi = false
+        syncStyleButtons()
+
+        autoColorSwitch.setOnCheckedChangeListener { _, checked ->
+            if (updatingStyleUi) return@setOnCheckedChangeListener
+            prefs.autoColor = checked
+            syncStyleButtons()
+            scheduleStyleRerender()
+        }
+        outlineSwitch.setOnCheckedChangeListener { _, checked ->
+            if (updatingStyleUi) return@setOnCheckedChangeListener
+            prefs.outlineEnabled = checked
+            outlineSeek.isEnabled = checked
+            syncStyleButtons()
+            scheduleStyleRerender()
+        }
+        outlineSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser || updatingStyleUi) return
+                val value = progress + 1
+                prefs.outlineWidth = value
+                outlineWidthText.text = getString(R.string.outline_width_format, value)
+                if (!prefs.outlineEnabled) {
+                    prefs.outlineEnabled = true
+                    updatingStyleUi = true
+                    outlineSwitch.isChecked = true
+                    updatingStyleUi = false
+                    outlineSeek.isEnabled = true
+                }
+                syncStyleButtons()
+                scheduleStyleRerender()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        backgroundSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (updatingStyleUi) return
+                val mode = BACKGROUND_MODES[position]
+                if (mode == prefs.backgroundMode) return
+                prefs.backgroundMode = mode
+                syncStyleButtons()
+                scheduleStyleRerender()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        foregroundButton.setOnClickListener {
+            ColorPickerDialog.show(this, "选择公式主色", prefs.foreground) { color ->
+                prefs.foreground = color
+                prefs.autoColor = false
+                updatingStyleUi = true
+                autoColorSwitch.isChecked = false
+                updatingStyleUi = false
+                syncStyleButtons()
+                scheduleStyleRerender()
+            }
+        }
+        accentButton.setOnClickListener {
+            ColorPickerDialog.show(this, "选择渐变辅色", prefs.accent) { color ->
+                prefs.accent = color
+                prefs.autoColor = false
+                updatingStyleUi = true
+                autoColorSwitch.isChecked = false
+                updatingStyleUi = false
+                syncStyleButtons()
+                scheduleStyleRerender()
+            }
+        }
+        outlineButton.setOnClickListener {
+            val current = if (prefs.outlineAutoColor) autoOutlineColor() else prefs.outlineColor
+            ColorPickerDialog.show(
+                context = this,
+                title = "描边颜色",
+                current = current,
+                allowAuto = true,
+                onAuto = {
+                    prefs.outlineAutoColor = true
+                    enableOutlineFromUi()
+                    syncStyleButtons()
+                    scheduleStyleRerender()
+                },
+                onPicked = { color ->
+                    prefs.outlineAutoColor = false
+                    prefs.outlineColor = color
+                    enableOutlineFromUi()
+                    syncStyleButtons()
+                    scheduleStyleRerender()
+                },
+            )
+        }
+        backgroundButton.setOnClickListener {
+            ColorPickerDialog.show(this, "选择自定义背景色", prefs.backgroundColor) { color ->
+                prefs.backgroundColor = color
+                prefs.backgroundMode = "custom"
+                updatingStyleUi = true
+                backgroundSpinner.setSelection(BACKGROUND_MODES.indexOf("custom"))
+                updatingStyleUi = false
+                syncStyleButtons()
+                scheduleStyleRerender()
+            }
+        }
+    }
+
+    private fun enableOutlineFromUi() {
+        if (!prefs.outlineEnabled) {
+            prefs.outlineEnabled = true
+            updatingStyleUi = true
+            outlineSwitch.isChecked = true
+            updatingStyleUi = false
+        }
+        outlineSeek.isEnabled = true
+        if (prefs.outlineWidth <= 0) {
+            prefs.outlineWidth = 2
+            outlineSeek.progress = 1
+            outlineWidthText.text = getString(R.string.outline_width_format, 2)
+        }
+    }
+
+    private fun syncStyleButtons() {
+        val night = isNightMode()
+        val formula = input.text?.toString().orEmpty().ifBlank { "LaTeX" }
+        val autoDark = resolvedBackground()?.let { AutoPalette.luminance(it) < 0.5 } ?: night
+        val auto = AutoPalette.forFormula(formula, autoDark)
+
+        val fg = if (prefs.autoColor) auto[0] else prefs.foreground
+        paintColorButton(
+            foregroundButton,
+            fg,
+            if (prefs.autoColor) R.string.btn_color_primary_auto else R.string.btn_color_primary,
+        )
+        val accent = if (prefs.autoColor) auto.last() else prefs.accent
+        paintColorButton(
+            accentButton,
+            accent,
+            if (prefs.autoColor) R.string.btn_color_accent_auto else R.string.btn_color_accent,
+        )
+
+        val outlineColor = when {
+            !prefs.outlineEnabled || prefs.outlineWidth <= 0 -> Color.rgb(148, 163, 184)
+            prefs.outlineAutoColor -> autoOutlineColor()
+            else -> prefs.outlineColor
+        }
+        paintColorButton(
+            outlineButton,
+            outlineColor,
+            if (prefs.outlineAutoColor) R.string.btn_color_outline_auto else R.string.btn_color_outline,
+        )
+
+        val bg = resolvedBackground()
+        paintColorButton(
+            backgroundButton,
+            bg ?: Color.rgb(100, 116, 139),
+            if (prefs.backgroundMode == "transparent") R.string.btn_color_background_transparent
+            else R.string.btn_custom_background,
+        )
+    }
+
+    private fun paintColorButton(button: MaterialButton, color: Int, labelRes: Int) {
+        val rgb = color and 0xFFFFFF
+        val opaque = 0xFF000000.toInt() or rgb
+        button.text = getString(labelRes)
+        button.backgroundTintList = ColorStateList.valueOf(opaque)
+        button.setTextColor(
+            if (AutoPalette.luminance(opaque) > 0.58) Color.rgb(15, 23, 42) else Color.WHITE,
+        )
+        button.isAllCaps = false
+    }
+
+    private fun autoOutlineColor(): Int {
+        val bg = resolvedBackground()
+        val lum = bg?.let { AutoPalette.luminance(it) }
+        return AutoPalette.autoOutlineForTheme(isNightMode(), lum)
+    }
+
+    private fun resolvedBackground(): Int? = when (prefs.backgroundMode) {
+        "transparent" -> null
+        "white" -> 0xFFFFFFFF.toInt()
+        "dark" -> AutoPalette.backgroundForTheme(true)
+        "custom" -> 0xFF000000.toInt() or (prefs.backgroundColor and 0xFFFFFF)
+        else -> AutoPalette.backgroundForTheme(isNightMode())
+    }
+
+    private fun isNightMode(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+
+    private fun scheduleStyleRerender() {
+        uiHandler.removeCallbacks(styleRerender)
+        uiHandler.postDelayed(styleRerender, 180)
+    }
+
+    private fun rerenderCurrentNow() {
+        val text = input.text?.toString().orEmpty()
+        if (text.isNotBlank()) renderText(text)
+    }
+
+    // ---------- 渲染 ----------
+
     /**
      * @param thenShare 渲染完直接拉起系统分享面板（快捷磁贴路径用）
      */
@@ -213,12 +487,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
         lastHandled = text
+        syncStyleButtons()
         val args = RenderArgs.from(this, prefs)
         statusText.text = "…"
         renderJob?.cancel()
         renderJob = lifecycleScope.launch {
             val list = withContext(Dispatchers.Default) {
-                renderer.renderAll(text, args.textSizePx, args.foreground, args.background)
+                renderer.renderAll(text, args)
             }
             if (isFinishing || isDestroyed) return@launch
             rendered = list
@@ -309,5 +584,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_CAPTURE_ON_FOCUS = "capture_on_focus"
         const val EXTRA_AUTO_SHARE = "auto_share"
+        private val BACKGROUND_MODES = arrayOf("auto", "transparent", "white", "dark", "custom")
+        private const val STATE_INPUT = "input_text"
     }
 }

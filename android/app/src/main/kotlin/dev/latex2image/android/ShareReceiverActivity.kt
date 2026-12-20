@@ -57,7 +57,7 @@ class ShareReceiverActivity : AppCompatActivity() {
         job?.cancel()
         job = lifecycleScope.launch {
             val list = withContext(Dispatchers.Default) {
-                renderer.renderAll(text, args.textSizePx, args.foreground, args.background)
+                renderer.renderAll(text, args)
             }
             if (isFinishing || isDestroyed) return@launch
             if (list.isEmpty()) {

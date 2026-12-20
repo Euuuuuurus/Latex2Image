@@ -2,7 +2,6 @@ package dev.latex2image.desktop
 
 import dev.latex2image.core.LatexCandidate
 import java.awt.BorderLayout
-import java.awt.Color
 import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.Font
@@ -10,7 +9,6 @@ import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.Image
 import java.awt.RenderingHints
-import javax.swing.TransferHandler
 import java.awt.datatransfer.Transferable
 import java.awt.dnd.DnDConstants
 import java.awt.dnd.DragSource
@@ -25,6 +23,7 @@ import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.SwingConstants
+import javax.swing.TransferHandler
 
 /**
  * 单个公式的预览卡片：图片 + 源码 + 操作按钮。
@@ -49,10 +48,11 @@ class PreviewPane(
     private val canvas = ImagePanel()
 
     init {
+        val theme = UiTheme.current()
         add(canvas, BorderLayout.CENTER)
-        add(buildFooter(), BorderLayout.SOUTH)
-        border = BorderFactory.createLineBorder(COLOR_BORDER)
-        background = Color.WHITE
+        add(buildFooter(theme), BorderLayout.SOUTH)
+        border = BorderFactory.createLineBorder(theme.border)
+        background = theme.panel
         toolTipText = buildTooltip()
 
         // 让 Ctrl+C 在卡片有焦点时也能复制图片
@@ -77,33 +77,41 @@ class PreviewPane(
         ) { event -> event.startDrag(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR), LatexTransferable(r)) }
     }
 
-    private fun buildFooter(): JPanel {
+    private fun buildFooter(theme: UiTheme): JPanel {
         val p = JPanel()
         p.layout = BoxLayout(p, BoxLayout.X_AXIS)
         p.border = BorderFactory.createEmptyBorder(4, 8, 6, 8)
+        p.background = theme.panel
 
         val src = JLabel(displaySource(candidate.latex)).apply {
             font = Font(Font.MONOSPACED, Font.PLAIN, 12)
-            foreground = COLOR_MUTED
+            foreground = theme.muted
             toolTipText = candidate.latex
             alignmentX = LEFT_ALIGNMENT
         }
         p.add(src)
         p.add(Box.createHorizontalGlue())
-        p.add(button("复制图片") { onCopyImage(this) })
+        p.add(button("复制图片", theme) { onCopyImage(this) })
         p.add(Box.createHorizontalStrut(6))
-        p.add(button("复制代码") { onCopyText(this) })
+        p.add(button("复制代码", theme) { onCopyText(this) })
         p.add(Box.createHorizontalStrut(6))
-        p.add(button("保存 PNG") { onSave(this) })
+        p.add(button("保存 PNG", theme) { onSave(this) })
         return p
     }
 
-    private fun button(text: String, action: () -> Unit): JButton = JButton(text).apply {
+    private fun button(text: String, theme: UiTheme, action: () -> Unit): JButton = JButton(text).apply {
         addActionListener { action() }
         isFocusPainted = false
         horizontalAlignment = SwingConstants.CENTER
         maximumSize = Dimension(96, 28)
         preferredSize = Dimension(96, 28)
+        background = theme.surface
+        foreground = theme.text
+        border = BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(theme.border),
+            BorderFactory.createEmptyBorder(2, 8, 2, 8),
+        )
+        isOpaque = true
     }
 
     fun writePng(file: File): Boolean {
@@ -134,14 +142,16 @@ class PreviewPane(
     private inner class ImagePanel : JComponent() {
         init {
             preferredSize = Dimension(400, 120)
-            background = COLOR_CANVAS
+            background = UiTheme.current().canvas
             isOpaque = true
         }
 
         override fun paintComponent(g: Graphics) {
+            background = UiTheme.current().canvas
             super.paintComponent(g)
+            val theme = UiTheme.current()
             val img = image ?: run {
-                g.color = Color(0xCC0000)
+                g.color = theme.danger
                 g.drawString("渲染失败：${state.lastError ?: "无渲染结果"}", 12, 28)
                 return
             }
@@ -160,17 +170,17 @@ class PreviewPane(
             val x = (width - dw) / 2
             val y = (height - dh) / 2
 
-            drawCheckerboard(g2, x, y, dw, dh)
+            drawCheckerboard(g2, theme, x, y, dw, dh)
             g2.drawImage(img as Image, x, y, dw, dh, null)
         }
 
         /** 透明背景下画棋盘格，让用户直观看到"这是透明 PNG"。 */
-        private fun drawCheckerboard(g2: Graphics2D, x: Int, y: Int, w: Int, h: Int) {
+        private fun drawCheckerboard(g2: Graphics2D, theme: UiTheme, x: Int, y: Int, w: Int, h: Int) {
             if (state.settings.background != "transparent") return
             val cell = 8
-            g2.color = Color(0xF2F2F2)
+            g2.color = theme.checkerA
             g2.fillRect(x, y, w, h)
-            g2.color = Color(0xE4E4E4)
+            g2.color = theme.checkerB
             var row = 0
             var yy = y
             while (yy < y + h) {
@@ -185,11 +195,5 @@ class PreviewPane(
                 row++
             }
         }
-    }
-
-    private companion object {
-        val COLOR_BORDER = Color(0xDDDDDD)
-        val COLOR_MUTED = Color(0x666666)
-        val COLOR_CANVAS = Color(0xFAFAFA)
     }
 }

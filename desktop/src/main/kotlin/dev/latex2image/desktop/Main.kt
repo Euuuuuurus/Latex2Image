@@ -1,5 +1,7 @@
 package dev.latex2image.desktop
 
+import dev.latex2image.core.AutoPalette
+import java.awt.Color
 import java.awt.GraphicsEnvironment
 import java.io.File
 import javax.imageio.ImageIO
@@ -19,6 +21,14 @@ import javax.swing.UIManager
  *                     同时给 --out 可再存一份文件。识别不到公式时退出码 3
  *   --inline          强制行内样式
  *   --scale N         渲染倍率，默认 3.0
+ *   --color RRGGBB    公式主色
+ *   --accent RRGGBB   渐变辅色
+ *   --auto-color      按公式自动生成渐变配色
+ *   --background C    透明 transparent / auto / white / dark / RRGGBB
+ *   --outline RRGGBB  描边色
+ *   --outline-width N 描边宽度（像素）
+ *   --no-outline      禁用描边
+ *   --dark / --light  自动配色与自动背景使用的主题
  */
 fun main(args: Array<String>) {
     System.setProperty("awt.useSystemAAFontSettings", "on")
@@ -38,7 +48,8 @@ fun main(args: Array<String>) {
         kotlin.system.exitProcess(2)
     }
 
-    runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
+    // Windows 原生 LAF 会忽略 JButton 背景色，跨平台 Metal 能正确呈现自定义色块与深色主题。
+    runCatching { UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName()) }
 
     val minimized = args.any { it.equals("--minimized", true) || it == "-m" }
     val noTray = args.any { it.equals("--no-tray", true) }
@@ -76,13 +87,70 @@ private fun outArg(args: Array<String>): String? = argValue(args, "--out")
 private fun scaleArg(args: Array<String>): Float =
     argValue(args, "--scale")?.toFloatOrNull() ?: LatexRenderer.DEFAULT_SCALE
 
+private fun parseColor(raw: String, option: String): Color {
+    val s = raw.trim().removePrefix("#")
+    val hex = when (s.length) {
+        3 -> s.map { "$it$it" }.joinToString("")
+        6 -> s
+        else -> throw IllegalArgumentException("$option 需要 RRGGBB 或 #RRGGBB 颜色：$raw")
+    }
+    val value = hex.toIntOrNull(16)
+        ?: throw IllegalArgumentException("$option 颜色格式无效：$raw")
+    return Color(value and 0xFFFFFF)
+}
+
+private fun isDarkCli(args: Array<String>): Boolean = when {
+    args.contains("--dark") -> true
+    args.contains("--light") -> false
+    else -> SystemTheme.isDark()
+}
+
+private fun styleForArgs(args: Array<String>, latex: String): LatexRenderer.RenderStyle {
+    val dark = isDarkCli(args)
+    val autoColor = args.contains("--auto-color")
+    val explicitColor = argValue(args, "--color")?.let { parseColor(it, "--color") }
+    val accent = argValue(args, "--accent")?.let { parseColor(it, "--accent") }
+
+    val colors = when {
+        autoColor -> AutoPalette.forFormula(latex, dark).map { Color(it) }
+        accent != null -> listOf(explicitColor ?: Color(0x111111), accent)
+        explicitColor != null -> listOf(explicitColor)
+        else -> listOf(Color(0x111111))
+    }
+
+    val background = when (val value = argValue(args, "--background")?.lowercase()) {
+        null, "transparent" -> null
+        "auto" -> Color(AutoPalette.backgroundForTheme(dark))
+        "white" -> Color.WHITE
+        "dark" -> Color(AutoPalette.backgroundForTheme(true))
+        else -> parseColor(value, "--background")
+    }
+
+    val outlineWidth = argValue(args, "--outline-width")?.toFloatOrNull()
+        ?: if (argValue(args, "--outline") != null) 2f else 0f
+    val outlineColor = if (args.contains("--no-outline") || outlineWidth <= 0f) {
+        null
+    } else {
+        argValue(args, "--outline")?.let { parseColor(it, "--outline") }
+            ?: Color(AutoPalette.autoOutlineForTheme(dark, background?.let { AutoPalette.luminance(it.rgb) }))
+    }
+
+    return LatexRenderer.RenderStyle(
+        colors = colors,
+        background = background,
+        outlineColor = outlineColor,
+        outlineWidth = outlineWidth.coerceIn(0f, 24f),
+    )
+}
+
 /** 渲染公式并写文件（失败抛异常）。 */
 private fun renderOne(
     renderer: LatexRenderer,
     latex: String,
     display: Boolean,
     scale: Float,
-): LatexRenderer.Rendered = renderer.render(latex, display, scale)
+    args: Array<String>,
+): LatexRenderer.Rendered = renderer.render(latex, display, scale, styleForArgs(args, latex))
 
 private fun writePng(render: LatexRenderer.Rendered, path: String): File {
     val file = File(path).absoluteFile
@@ -93,7 +161,7 @@ private fun writePng(render: LatexRenderer.Rendered, path: String): File {
 
 /** CLI：渲染一条 TeX 到 PNG。 */
 private fun runCli(tex: String, args: Array<String>): Int = try {
-    val r = renderOne(LatexRenderer(), tex, !args.contains("--inline"), scaleArg(args))
+    val r = renderOne(LatexRenderer(), tex, !args.contains("--inline"), scaleArg(args), args)
     val out = outArg(args) ?: "latex.png"
     val file = writePng(r, out)
     println("OK ${file.absolutePath} ${r.image.width}x${r.image.height}")
@@ -127,7 +195,7 @@ private fun runClipboard(args: Array<String>): Int {
 
     cands.forEachIndexed { i, c ->
         try {
-            val r = renderOne(renderer, c.latex, c.displayMode && !args.contains("--inline"), scale)
+            val r = renderOne(renderer, c.latex, c.displayMode && !args.contains("--inline"), scale, args)
             ok++
             // 第一个结果写回剪贴板，之后直接 Ctrl+V 就能发出去
             if (i == 0) hub.copyImage(r)

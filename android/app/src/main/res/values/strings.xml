@@ -11,6 +11,34 @@
     <string name="btn_clear">清空</string>
 
     <string name="sw_auto_monitor">切回本应用时自动读取剪贴板</string>
+    <string name="style_title">渲染样式</string>
+    <string name="sw_auto_color">自动上色（随公式生成渐变）</string>
+    <string name="sw_outline">描边</string>
+    <string name="label_background">背景</string>
+    <string name="btn_color_primary">主色</string>
+    <string name="btn_color_accent">辅色</string>
+    <string name="btn_color_outline">描边色</string>
+    <string name="btn_color_primary_auto">主色·自动</string>
+    <string name="btn_color_accent_auto">辅色·自动</string>
+    <string name="btn_color_outline_auto">描边·自动</string>
+    <string name="btn_color_background_transparent">背景·透明</string>
+    <string name="btn_custom_background">背景色</string>
+    <string name="outline_width_format">%1$d px</string>
+
+    <string-array name="background_modes">
+        <item>自动（跟随深色模式）</item>
+        <item>透明</item>
+        <item>白色</item>
+        <item>深色</item>
+        <item>自定义</item>
+    </string-array>
+
+    <string name="color_picker_auto">自动对比色</string>
+    <string name="color_picker_custom_hex">自定义 Hex…</string>
+    <string name="color_picker_hex_title">%1$s · 自定义 Hex</string>
+    <string name="color_picker_apply">应用</string>
+    <string name="color_picker_cancel">取消</string>
+    <string name="color_picker_invalid">颜色格式无效，请输入 RRGGBB</string>
 
     <string name="status_ready">就绪</string>
     <string name="status_no_latex">没识别到 LaTeX</string>

@@ -4,7 +4,7 @@ plugins {
 
 allprojects {
     group = "dev.latex2image"
-    version = "0.1.0"
+    version = "0.2.0"
 }
 
 // WiX 3.14 是 jpackage 打 .msi 安装包的必需工具，由 scripts/setup-wix.sh 负责下载。
