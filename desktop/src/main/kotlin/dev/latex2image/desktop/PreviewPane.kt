@@ -1,7 +1,9 @@
 package dev.latex2image.desktop
 
 import dev.latex2image.core.LatexCandidate
+import java.awt.BasicStroke
 import java.awt.BorderLayout
+import java.awt.Color
 import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.Font
@@ -12,27 +14,23 @@ import java.awt.RenderingHints
 import java.awt.datatransfer.Transferable
 import java.awt.dnd.DnDConstants
 import java.awt.dnd.DragSource
+import java.awt.geom.RoundRectangle2D
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
 import javax.swing.BorderFactory
 import javax.swing.Box
 import javax.swing.BoxLayout
-import javax.swing.JButton
 import javax.swing.JComponent
-import javax.swing.JLabel
 import javax.swing.JPanel
-import javax.swing.SwingConstants
 import javax.swing.TransferHandler
 
 /**
- * 单个公式的预览卡片：图片 + 源码 + 操作按钮。
+ * 单个公式的预览卡片：圆角画布 + 源码胶囊 + 转发操作。
  *
  * 两种转发方式：
  *  1. 「复制图片」写入系统剪贴板，任何应用 Ctrl+V
  *  2. 按住图片拖进微信/QQ/资源管理器/Word
- *
- * 拖拽识别器只挂在图片区域，避免抢走按钮的鼠标事件。
  */
 class PreviewPane(
     private val state: AppState,
@@ -41,21 +39,18 @@ class PreviewPane(
     private val onCopyImage: (PreviewPane) -> Unit,
     private val onCopyText: (PreviewPane) -> Unit,
     private val onSave: (PreviewPane) -> Unit,
-) : JPanel(BorderLayout()) {
+) : RoundedPanel(20, SurfaceKind.PANEL, outlined = true, shadow = true) {
 
     val image: BufferedImage? get() = render?.image
 
-    private val canvas = ImagePanel()
+    private val canvas = FormulaCanvas()
 
     init {
-        val theme = UiTheme.current()
+        border = BorderFactory.createEmptyBorder()
         add(canvas, BorderLayout.CENTER)
-        add(buildFooter(theme), BorderLayout.SOUTH)
-        border = BorderFactory.createLineBorder(theme.border)
-        background = theme.panel
+        add(buildFooter(), BorderLayout.SOUTH)
         toolTipText = buildTooltip()
 
-        // 让 Ctrl+C 在卡片有焦点时也能复制图片
         transferHandler = object : TransferHandler() {
             override fun canImport(support: TransferSupport) = false
             override fun createTransferable(c: JComponent): Transferable? =
@@ -67,9 +62,9 @@ class PreviewPane(
         installDragOut()
     }
 
-    /** 在图片区域安装"拖出"手势。 */
     private fun installDragOut() {
         val r = render ?: return
+        canvas.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         val ds = DragSource.getDefaultDragSource()
         ds.createDefaultDragGestureRecognizer(
             canvas,
@@ -77,41 +72,46 @@ class PreviewPane(
         ) { event -> event.startDrag(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR), LatexTransferable(r)) }
     }
 
-    private fun buildFooter(theme: UiTheme): JPanel {
-        val p = JPanel()
-        p.layout = BoxLayout(p, BoxLayout.X_AXIS)
-        p.border = BorderFactory.createEmptyBorder(4, 8, 6, 8)
-        p.background = theme.panel
+    private fun buildFooter(): JPanel {
+        val wrap = JPanel(BorderLayout())
+        wrap.isOpaque = false
+        wrap.border = BorderFactory.createEmptyBorder(8, 12, 12, 12)
 
-        val src = JLabel(displaySource(candidate.latex)).apply {
-            font = Font(Font.MONOSPACED, Font.PLAIN, 12)
-            foreground = theme.muted
-            toolTipText = candidate.latex
-            alignmentX = LEFT_ALIGNMENT
+        val sourceChip = RoundedPanel(10, SurfaceKind.SURFACE, outlined = false).apply {
+            border = BorderFactory.createEmptyBorder(6, 10, 6, 10)
         }
-        p.add(src)
-        p.add(Box.createHorizontalGlue())
-        p.add(button("复制图片", theme) { onCopyImage(this) })
-        p.add(Box.createHorizontalStrut(6))
-        p.add(button("复制代码", theme) { onCopyText(this) })
-        p.add(Box.createHorizontalStrut(6))
-        p.add(button("保存 PNG", theme) { onSave(this) })
-        return p
-    }
+        val sourceLabel = MetaLabel(displaySource(candidate.latex)) { it.muted }.apply {
+            font = Font(Font.MONOSPACED, Font.PLAIN, 12)
+            toolTipText = candidate.latex
+        }
+        sourceChip.add(sourceLabel, BorderLayout.CENTER)
 
-    private fun button(text: String, theme: UiTheme, action: () -> Unit): JButton = JButton(text).apply {
-        addActionListener { action() }
-        isFocusPainted = false
-        horizontalAlignment = SwingConstants.CENTER
-        maximumSize = Dimension(96, 28)
-        preferredSize = Dimension(96, 28)
-        background = theme.surface
-        foreground = theme.text
-        border = BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(theme.border),
-            BorderFactory.createEmptyBorder(2, 8, 2, 8),
-        )
-        isOpaque = true
+        val actions = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS)
+            isOpaque = false
+            border = BorderFactory.createEmptyBorder(0, 10, 0, 0)
+        }
+        val copyButton = SoftButton("复制图片", ButtonVariant.PRIMARY) { onCopyImage(this) }.apply {
+            preferredSize = Dimension(98, 32)
+            maximumSize = Dimension(98, 32)
+        }
+        val codeButton = SoftButton("代码", ButtonVariant.SECONDARY) { onCopyText(this) }.apply {
+            preferredSize = Dimension(66, 32)
+            maximumSize = Dimension(66, 32)
+        }
+        val saveButton = SoftButton("保存", ButtonVariant.SECONDARY) { onSave(this) }.apply {
+            preferredSize = Dimension(66, 32)
+            maximumSize = Dimension(66, 32)
+        }
+        actions.add(copyButton)
+        actions.add(Box.createHorizontalStrut(6))
+        actions.add(codeButton)
+        actions.add(Box.createHorizontalStrut(6))
+        actions.add(saveButton)
+
+        wrap.add(sourceChip, BorderLayout.CENTER)
+        wrap.add(actions, BorderLayout.EAST)
+        return wrap
     }
 
     fun writePng(file: File): Boolean {
@@ -129,55 +129,123 @@ class PreviewPane(
         val h = render?.image?.height ?: 0
         return "<html><b>" + escape(candidate.latex) + "</b><br>" +
             "尺寸 " + w + "×" + h + " · " +
-            (if (candidate.displayMode) "行间公式" else "行内公式") +
-            "<br>可拖到微信 / QQ，或点按钮复制</html>"
+            (if (candidate.displayMode) "行间公式" else "行内公式") + "<br>" +
+            "可拖到微信 / QQ，或点「复制图片」</html>"
     }
 
     private fun displaySource(s: String): String =
-        if (s.length <= 60) s else s.take(57) + "…"
+        if (s.length <= 44) s else s.take(41) + "…"
 
     private fun escape(s: String): String =
         s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-    private inner class ImagePanel : JComponent() {
+    private inner class FormulaCanvas : JComponent() {
+
         init {
-            preferredSize = Dimension(400, 120)
-            background = UiTheme.current().canvas
-            isOpaque = true
+            preferredSize = Dimension(420, 178)
+            isOpaque = false
+            toolTipText = "按住图片可拖到聊天窗口"
         }
 
         override fun paintComponent(g: Graphics) {
-            background = UiTheme.current().canvas
-            super.paintComponent(g)
-            val theme = UiTheme.current()
-            val img = image ?: run {
-                g.color = theme.danger
-                g.drawString("渲染失败：${state.lastError ?: "无渲染结果"}", 12, 28)
-                return
+            val g2 = g.create() as Graphics2D
+            try {
+                g2.quality()
+                val theme = UiTheme.current()
+                val margin = 12
+                val cw = (width - margin * 2).coerceAtLeast(1)
+                val ch = (height - margin * 2).coerceAtLeast(1)
+                val clipShape = RoundRectangle2D.Float(margin.toFloat(), margin.toFloat(), cw.toFloat(), ch.toFloat(), 16f, 16f)
+
+                g2.color = theme.canvas
+                g2.fill(clipShape)
+                val oldClip = g2.clip
+                g2.clip(clipShape)
+                if (state.settings.background == "transparent") {
+                    drawCheckerboard(g2, theme, margin, margin, cw, ch)
+                } else {
+                    drawDotGrid(g2, theme, margin, margin, cw, ch)
+                }
+
+                val img = image
+                if (img == null) {
+                    g2.color = theme.danger
+                    g2.font = Font(Font.SANS_SERIF, Font.BOLD, 13)
+                    val message = "渲染失败：${state.lastError ?: "无渲染结果"}"
+                    val fm = g2.fontMetrics
+                    g2.drawString(message, (width - fm.stringWidth(message)) / 2, height / 2)
+                    g2.clip = oldClip
+                } else {
+                    g2.setRenderingHint(
+                        RenderingHints.KEY_INTERPOLATION,
+                        RenderingHints.VALUE_INTERPOLATION_BICUBIC,
+                    )
+                    val maxW = (cw - 34).coerceAtLeast(1)
+                    val maxH = (ch - 30).coerceAtLeast(1)
+                    val ratio = minOf(maxW.toFloat() / img.width, maxH.toFloat() / img.height, 1f)
+                    val dw = (img.width * ratio).toInt().coerceAtLeast(1)
+                    val dh = (img.height * ratio).toInt().coerceAtLeast(1)
+                    val x = (width - dw) / 2
+                    val y = (height - dh) / 2
+
+                    if (state.settings.background != "transparent") {
+                        g2.color = theme.shadow
+                        g2.fillRoundRect(x - 4, y - 2, dw + 8, dh + 8, 10, 10)
+                    }
+                    g2.drawImage(img as Image, x, y, dw, dh, null)
+                    g2.clip = oldClip
+
+                    drawBadge(
+                        g2,
+                        if (candidate.displayMode) "行间公式" else "行内公式",
+                        margin + 10,
+                        margin + 10,
+                    )
+                    val sizeText = "${img.width} × ${img.height}"
+                    g2.font = Font(Font.SANS_SERIF, Font.BOLD, 10)
+                    val fm = g2.fontMetrics
+                    val badgeW = fm.stringWidth(sizeText) + 18
+                    drawBadge(g2, sizeText, width - margin - badgeW - 10, margin + 10, badgeW)
+                }
+
+                g2.color = theme.border
+                g2.stroke = BasicStroke(1f)
+                g2.draw(clipShape)
+            } finally {
+                g2.dispose()
             }
-            val g2 = g as Graphics2D
-            g2.setRenderingHint(
-                RenderingHints.KEY_INTERPOLATION,
-                RenderingHints.VALUE_INTERPOLATION_BILINEAR,
-            )
-            g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
-
-            val maxW = (width - 24).coerceAtLeast(1)
-            val maxH = (height - 24).coerceAtLeast(1)
-            val ratio = minOf(maxW.toFloat() / img.width, maxH.toFloat() / img.height, 1f)
-            val dw = (img.width * ratio).toInt().coerceAtLeast(1)
-            val dh = (img.height * ratio).toInt().coerceAtLeast(1)
-            val x = (width - dw) / 2
-            val y = (height - dh) / 2
-
-            drawCheckerboard(g2, theme, x, y, dw, dh)
-            g2.drawImage(img as Image, x, y, dw, dh, null)
         }
 
-        /** 透明背景下画棋盘格，让用户直观看到"这是透明 PNG"。 */
+        private fun drawBadge(g2: Graphics2D, text: String, x: Int, y: Int, widthOverride: Int? = null) {
+            val theme = UiTheme.current()
+            g2.font = Font(Font.SANS_SERIF, Font.BOLD, 10)
+            val fm = g2.fontMetrics
+            val w = widthOverride ?: (fm.stringWidth(text) + 18)
+            val h = 22
+            g2.color = theme.panel.withAlpha(232)
+            g2.fillRoundRect(x, y, w, h, h, h)
+            g2.color = theme.border
+            g2.stroke = BasicStroke(1f)
+            g2.drawRoundRect(x, y, w, h, h, h)
+            g2.color = theme.muted
+            g2.drawString(text, x + 9, y + (h - fm.height) / 2 + fm.ascent)
+        }
+
+        private fun drawDotGrid(g2: Graphics2D, theme: UiTheme, x: Int, y: Int, w: Int, h: Int) {
+            g2.color = theme.border.withAlpha(55)
+            var yy = y + 8
+            while (yy < y + h) {
+                var xx = x + 8
+                while (xx < x + w) {
+                    g2.fillOval(xx, yy, 1, 1)
+                    xx += 16
+                }
+                yy += 16
+            }
+        }
+
         private fun drawCheckerboard(g2: Graphics2D, theme: UiTheme, x: Int, y: Int, w: Int, h: Int) {
-            if (state.settings.background != "transparent") return
-            val cell = 8
+            val cell = 10
             g2.color = theme.checkerA
             g2.fillRect(x, y, w, h)
             g2.color = theme.checkerB

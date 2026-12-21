@@ -9,17 +9,20 @@ import java.awt.Dimension
 import java.awt.Font
 import java.awt.Frame
 import java.awt.dnd.DnDConstants
+import java.awt.event.ActionEvent
+import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import javax.swing.AbstractAction
 import javax.swing.BorderFactory
 import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.DefaultListCellRenderer
 import javax.swing.JButton
-import javax.swing.JCheckBox
 import javax.swing.JColorChooser
 import javax.swing.JComboBox
 import javax.swing.JFrame
@@ -28,45 +31,56 @@ import javax.swing.JList
 import javax.swing.JOptionPane
 import javax.swing.JPanel
 import javax.swing.JScrollPane
-import javax.swing.JSlider
 import javax.swing.JTextArea
 import javax.swing.JViewport
+import javax.swing.KeyStroke
+import javax.swing.ScrollPaneConstants
 import javax.swing.SwingUtilities
 import javax.swing.Timer
 import javax.swing.UIManager
 import javax.swing.WindowConstants
 
-/** 主窗口：渲染结果列表 + 手动输入 + 主题/颜色/描边实时设置。 */
+/** 主窗口：品牌头部 + 样式面板 + 画廊结果 + 输入工作台。 */
 class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
 
-    private val resultsPanel = JPanel().apply {
-        layout = BoxLayout(this, BoxLayout.Y_AXIS)
-        border = BorderFactory.createEmptyBorder(10, 10, 10, 10)
+    private val resultsPanel = VerticalScrollPanel().apply {
+        background = UiTheme.current().background
+        border = BorderFactory.createEmptyBorder(4, 22, 14, 22)
     }
 
     private val scroll = JScrollPane(resultsPanel)
 
     private val statusLabel = JLabel(STATUS_IDLE).apply {
-        border = BorderFactory.createEmptyBorder(6, 10, 6, 10)
+        font = Font(Font.SANS_SERIF, Font.PLAIN, 12)
+        icon = StatusDotIcon()
+        iconTextGap = 8
+        border = BorderFactory.createEmptyBorder(5, 10, 5, 10)
+        isOpaque = false
     }
 
     private val inputField = JTextArea(2, 50).apply {
         font = Font(Font.MONOSPACED, Font.PLAIN, 13)
         lineWrap = false
+        border = BorderFactory.createEmptyBorder(8, 10, 8, 10)
     }
 
-    private var toolbarRoot: JPanel? = null
-    private var listenCheck: JCheckBox? = null
-    private var themeCombo: JComboBox<String>? = null
-    private var backgroundCombo: JComboBox<String>? = null
-    private var autoColorCheck: JCheckBox? = null
-    private var outlineCheck: JCheckBox? = null
-    private var outlineSlider: JSlider? = null
+    private var topRoot: JPanel? = null
+    private var bottomRoot: JPanel? = null
+    private var toolbarRoot: RoundedPanel? = null
+    private var inputScroll: JScrollPane? = null
+    private var statusPill: RoundedPanel? = null
+
+    private var listenCheck: TogglePill? = null
+    private var themeCombo: SoftComboBox<String>? = null
+    private var backgroundCombo: SoftComboBox<String>? = null
+    private var autoColorCheck: TogglePill? = null
+    private var outlineCheck: TogglePill? = null
+    private var outlineSlider: AccentSlider? = null
     private var outlineWidthLabel: JLabel? = null
-    private var foregroundButton: JButton? = null
-    private var accentButton: JButton? = null
-    private var outlineButton: JButton? = null
-    private var backgroundButton: JButton? = null
+    private var foregroundButton: SoftButton? = null
+    private var accentButton: SoftButton? = null
+    private var outlineButton: SoftButton? = null
+    private var backgroundButton: SoftButton? = null
 
     private var updatingControls = false
 
@@ -87,21 +101,43 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
         UiTheme.setActiveDark(UiTheme.resolve(state.settings.themeMode))
         defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
         contentPane.layout = BorderLayout()
+        contentPane.background = UiTheme.current().background
 
+        val top = JPanel(BorderLayout()).apply {
+            isOpaque = false
+            border = BorderFactory.createEmptyBorder(14, 22, 8, 22)
+        }
         toolbarRoot = buildToolbar()
-        add(toolbarRoot, BorderLayout.NORTH)
+        top.add(BrandHeader(), BorderLayout.NORTH)
+        top.add(toolbarRoot, BorderLayout.CENTER)
+        topRoot = top
+        add(top, BorderLayout.NORTH)
+
+        styleScrollPane(scroll)
+        scroll.viewport.background = UiTheme.current().background
         add(scroll, BorderLayout.CENTER)
 
-        val bottom = JPanel(BorderLayout())
-        bottom.add(buildInputRow(), BorderLayout.CENTER)
-        bottom.add(statusLabel, BorderLayout.SOUTH)
+        val bottom = JPanel(BorderLayout()).apply {
+            isOpaque = false
+            border = BorderFactory.createEmptyBorder(0, 22, 14, 22)
+        }
+        bottom.add(buildInputCard(), BorderLayout.CENTER)
+        statusPill = RoundedPanel(11, SurfaceKind.SURFACE, outlined = false).apply {
+            add(statusLabel, BorderLayout.CENTER)
+        }
+        val statusWrap = JPanel(BorderLayout()).apply {
+            isOpaque = false
+            border = BorderFactory.createEmptyBorder(8, 2, 0, 2)
+        }
+        statusWrap.add(statusPill, BorderLayout.CENTER)
+        bottom.add(statusWrap, BorderLayout.SOUTH)
+        bottomRoot = bottom
         add(bottom, BorderLayout.SOUTH)
 
-        size = Dimension(1160, 720)
-        minimumSize = Dimension(880, 540)
+        size = Dimension(1240, 840)
+        minimumSize = Dimension(1000, 660)
         setLocationRelativeTo(null)
 
-        // 关闭按钮 = 收进托盘，不退出进程
         addWindowListener(object : WindowAdapter() {
             override fun windowClosing(e: WindowEvent) = hideToTray()
         })
@@ -115,32 +151,37 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
 
         dropTarget = java.awt.dnd.DropTarget(this, DnDConstants.ACTION_COPY, FileDrop(state), true)
         themeExecutor.scheduleWithFixedDelay({ checkSystemTheme() }, 0, 3, TimeUnit.SECONDS)
+        installInputShortcut()
         applyTheme()
         rebuild()
     }
 
     // ---------- 顶部工具栏 ----------
 
-    private fun buildToolbar(): JPanel {
+    private fun rowLabel(text: String): MetaLabel = MetaLabel(text).apply {
+        font = Font(Font.SANS_SERIF, Font.BOLD, 11)
+    }
+
+    private fun buildToolbar(): RoundedPanel {
         val s = state.settings
-        val theme = UiTheme.current()
-        val root = JPanel()
-        root.layout = BoxLayout(root, BoxLayout.Y_AXIS)
-        root.background = theme.panel
-        root.border = BorderFactory.createEmptyBorder(8, 10, 4, 10)
+        val root = RoundedPanel(20, SurfaceKind.PANEL, outlined = true).apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            border = BorderFactory.createEmptyBorder(10, 14, 10, 14)
+        }
 
-        // 第一行：主题、缩放、背景、目录、监听
-        val row1 = JPanel()
-        row1.layout = BoxLayout(row1, BoxLayout.X_AXIS)
-        row1.background = theme.panel
-        row1.alignmentX = LEFT_ALIGNMENT
-        row1.maximumSize = Dimension(Int.MAX_VALUE, 40)
-
-        row1.add(JLabel("主题 "))
+        val row1 = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS)
+            isOpaque = false
+            alignmentX = LEFT_ALIGNMENT
+            maximumSize = Dimension(Int.MAX_VALUE, 34)
+        }
+        row1.add(rowLabel("主题"))
+        row1.add(Box.createHorizontalStrut(8))
         val themeIndex = THEME_MODES.indexOf(s.themeMode).let { if (it < 0) 0 else it }
-        themeCombo = JComboBox(THEME_LABELS).apply {
+        themeCombo = SoftComboBox(THEME_LABELS).apply {
             selectedIndex = themeIndex
-            maximumSize = Dimension(170, 30)
+            preferredSize = Dimension(158, 32)
+            maximumSize = Dimension(158, 32)
             toolTipText = "自动模式会跟随 Windows 应用深浅色设置"
             addActionListener {
                 if (updatingControls) return@addActionListener
@@ -150,28 +191,35 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
             }
         }
         row1.add(themeCombo)
-        row1.add(Box.createHorizontalStrut(18))
+        row1.add(Box.createHorizontalStrut(14))
 
-        row1.add(JLabel("缩放 "))
-        val scaleLbl = JLabel(fmt(s.scale))
-        row1.add(JSlider(JSlider.HORIZONTAL, 10, 60, (s.scale * 10).toInt()).apply {
-            preferredSize = Dimension(130, 34)
-            maximumSize = Dimension(130, 34)
+        row1.add(rowLabel("缩放"))
+        row1.add(Box.createHorizontalStrut(8))
+        val scaleLabel = JLabel(fmt(s.scale)).apply {
+            preferredSize = Dimension(40, 30)
+            maximumSize = Dimension(40, 30)
+            font = Font(Font.SANS_SERIF, Font.BOLD, 12)
+        }
+        row1.add(AccentSlider(10, 60, (s.scale * 10).toInt()).apply {
+            preferredSize = Dimension(126, 30)
+            maximumSize = Dimension(126, 30)
             addChangeListener {
                 val v = value / 10f
-                scaleLbl.text = fmt(v)
+                scaleLabel.text = fmt(v)
                 s.scale = v
                 rerenderTimer.restart()
             }
         })
-        row1.add(scaleLbl)
-        row1.add(Box.createHorizontalStrut(18))
+        row1.add(scaleLabel)
+        row1.add(Box.createHorizontalStrut(14))
 
-        row1.add(JLabel("背景 "))
+        row1.add(rowLabel("背景"))
+        row1.add(Box.createHorizontalStrut(8))
         val bgIndex = BACKGROUND_MODES.indexOf(s.background).let { if (it < 0) 0 else it }
-        backgroundCombo = JComboBox(BACKGROUND_LABELS).apply {
+        backgroundCombo = SoftComboBox(BACKGROUND_LABELS).apply {
             selectedIndex = bgIndex
-            maximumSize = Dimension(170, 30)
+            preferredSize = Dimension(176, 32)
+            maximumSize = Dimension(176, 32)
             addActionListener {
                 if (updatingControls) return@addActionListener
                 s.background = BACKGROUND_MODES[selectedIndex]
@@ -182,32 +230,30 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
         row1.add(backgroundCombo)
 
         row1.add(Box.createHorizontalGlue())
-        row1.add(JButton("打开图片目录").apply {
-            maximumSize = Dimension(120, 30)
-            addActionListener { openFolder(s.outputDir) }
+        row1.add(SoftButton("打开目录", ButtonVariant.SECONDARY) { openFolder(s.outputDir) }.apply {
+            preferredSize = Dimension(92, 32)
+            maximumSize = Dimension(92, 32)
         })
-        row1.add(Box.createHorizontalStrut(10))
-
-        val check = JCheckBox("监听剪贴板", s.enabled)
-        check.isOpaque = true
-        check.addActionListener {
-            state.setListening(check.isSelected)
-            refreshStatus()
+        row1.add(Box.createHorizontalStrut(8))
+        listenCheck = TogglePill("监听剪贴板", s.enabled).apply {
+            addActionListener {
+                state.setListening(isSelected)
+                refreshStatus()
+            }
         }
-        listenCheck = check
-        row1.add(check)
+        row1.add(listenCheck)
         root.add(row1)
+        root.add(Box.createVerticalStrut(6))
 
-        // 第二行：自动上色、描边与颜色
-        val row2 = JPanel()
-        row2.layout = BoxLayout(row2, BoxLayout.X_AXIS)
-        row2.background = theme.panel
-        row2.alignmentX = LEFT_ALIGNMENT
-        row2.maximumSize = Dimension(Int.MAX_VALUE, 40)
-        row2.border = BorderFactory.createEmptyBorder(4, 0, 0, 0)
-
-        autoColorCheck = JCheckBox("自动上色", s.autoColor).apply {
-            isOpaque = true
+        val row2 = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS)
+            isOpaque = false
+            alignmentX = LEFT_ALIGNMENT
+            maximumSize = Dimension(Int.MAX_VALUE, 34)
+        }
+        row2.add(rowLabel("样式"))
+        row2.add(Box.createHorizontalStrut(8))
+        autoColorCheck = TogglePill("自动上色", s.autoColor).apply {
             toolTipText = "按公式生成稳定的三色渐变；点击主色/辅色会自动关闭"
             addActionListener {
                 s.autoColor = isSelected
@@ -216,10 +262,9 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
             }
         }
         row2.add(autoColorCheck)
-        row2.add(Box.createHorizontalStrut(14))
+        row2.add(Box.createHorizontalStrut(8))
 
-        outlineCheck = JCheckBox("描边", s.outlineEnabled).apply {
-            isOpaque = true
+        outlineCheck = TogglePill("描边", s.outlineEnabled).apply {
             addActionListener {
                 s.outlineEnabled = isSelected
                 outlineSlider?.isEnabled = isSelected
@@ -228,15 +273,21 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
             }
         }
         row2.add(outlineCheck)
-        outlineWidthLabel = JLabel("${s.outlineWidth.coerceIn(1, 8)}px")
-        outlineSlider = JSlider(JSlider.HORIZONTAL, 1, 8, s.outlineWidth.coerceIn(1, 8)).apply {
-            preferredSize = Dimension(100, 34)
-            maximumSize = Dimension(100, 34)
+        row2.add(Box.createHorizontalStrut(8))
+        outlineWidthLabel = JLabel("${s.outlineWidth.coerceIn(1, 8)} px").apply {
+            preferredSize = Dimension(38, 30)
+            maximumSize = Dimension(38, 30)
+            horizontalAlignment = JLabel.RIGHT
+            font = Font(Font.SANS_SERIF, Font.BOLD, 11)
+        }
+        outlineSlider = AccentSlider(1, 8, s.outlineWidth.coerceIn(1, 8)).apply {
+            preferredSize = Dimension(96, 30)
+            maximumSize = Dimension(96, 30)
             isEnabled = s.outlineEnabled
             addChangeListener {
                 val v = value
                 s.outlineWidth = v
-                outlineWidthLabel?.text = "${v}px"
+                outlineWidthLabel?.text = "$v px"
                 refreshColorButtons()
                 rerenderTimer.restart()
             }
@@ -245,30 +296,21 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
         row2.add(outlineWidthLabel)
         row2.add(Box.createHorizontalStrut(14))
 
-        foregroundButton = colorButton("主色") { chooseFillColor(false) }
-        accentButton = colorButton("辅色") { chooseFillColor(true) }
-        outlineButton = colorButton("描边色") { chooseOutlineColor() }
-        backgroundButton = colorButton("背景色") { chooseBackgroundColor() }
-        row2.add(foregroundButton)
-        row2.add(Box.createHorizontalStrut(6))
-        row2.add(accentButton)
-        row2.add(Box.createHorizontalStrut(6))
-        row2.add(outlineButton)
-        row2.add(Box.createHorizontalStrut(6))
-        row2.add(backgroundButton)
+        foregroundButton = SoftButton("主色", ButtonVariant.SECONDARY) { chooseFillColor(false) }
+        accentButton = SoftButton("辅色", ButtonVariant.SECONDARY) { chooseFillColor(true) }
+        outlineButton = SoftButton("描边色", ButtonVariant.SECONDARY) { chooseOutlineColor() }
+        backgroundButton = SoftButton("背景色", ButtonVariant.SECONDARY) { chooseBackgroundColor() }
+        listOf(foregroundButton, accentButton, outlineButton, backgroundButton).forEachIndexed { index, button ->
+            button?.preferredSize = Dimension(96, 32)
+            button?.maximumSize = Dimension(96, 32)
+            button?.border = BorderFactory.createEmptyBorder(6, 8, 6, 8)
+            if (index > 0) row2.add(Box.createHorizontalStrut(6))
+            row2.add(button)
+        }
         row2.add(Box.createHorizontalGlue())
         root.add(row2)
-
         return root
     }
-
-    private fun colorButton(text: String, action: () -> Unit): JButton =
-        JButton(text).apply {
-            maximumSize = Dimension(104, 30)
-            preferredSize = Dimension(104, 30)
-            isFocusPainted = false
-            addActionListener { action() }
-        }
 
     private fun chooseFillColor(accent: Boolean) {
         val s = state.settings
@@ -305,6 +347,7 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
                 refreshColorButtons()
                 rerenderTimer.restart()
             }
+
             1 -> {
                 val current = if (s.outlineAuto) autoOutlineColor() else Color(s.outlineRgb)
                 val chosen = JColorChooser.showDialog(this, "选择自定义描边色", current) ?: return
@@ -378,20 +421,14 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
         )
     }
 
-    private fun paintColorButton(button: JButton?, color: Color?, label: String) {
+    private fun paintColorButton(button: SoftButton?, color: Color?, label: String) {
         val b = button ?: return
         val c = color ?: UiTheme.current().canvas
         val lum = AutoPalette.luminance(c.rgb)
+        val textColor = if (lum > 0.58) Color(0xFF0F172A.toInt()) else Color.WHITE
+        val stroke = if (lum > 0.58) Color(15, 23, 42, 42) else Color(255, 255, 255, 56)
         b.text = label
-        b.background = c
-        b.foreground = if (lum > 0.58) Color(0xFF0F172A.toInt()) else Color.WHITE
-        b.isOpaque = true
-        b.isContentAreaFilled = true
-        b.isBorderPainted = true
-        b.border = BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(UiTheme.current().border),
-            BorderFactory.createEmptyBorder(3, 8, 3, 8),
-        )
+        b.setSwatch(c, textColor, stroke)
     }
 
     private fun autoOutlineColor(): Color {
@@ -411,33 +448,80 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
         }
     }
 
-    private fun buildInputRow(): JPanel {
-        val theme = UiTheme.current()
-        val p = JPanel(BorderLayout())
-        p.background = theme.panel
-        p.border = BorderFactory.createEmptyBorder(4, 10, 4, 10)
-        p.add(JLabel("手动输入 LaTeX："), BorderLayout.WEST)
-        p.add(JScrollPane(inputField), BorderLayout.CENTER)
+    // ---------- 输入工作台 ----------
 
-        val buttons = JPanel()
-        buttons.layout = BoxLayout(buttons, BoxLayout.Y_AXIS)
-        buttons.background = theme.panel
-        buttons.border = BorderFactory.createEmptyBorder(0, 8, 0, 0)
-        buttons.add(JButton("渲染").apply {
-            addActionListener {
+    private fun buildInputCard(): RoundedPanel {
+        val theme = UiTheme.current()
+        val card = RoundedPanel(20, SurfaceKind.PANEL, outlined = true).apply {
+            border = BorderFactory.createEmptyBorder(12, 14, 12, 14)
+        }
+        val header = JPanel(BorderLayout()).apply { isOpaque = false }
+        header.add(JLabel("手动输入 LaTeX").apply {
+            font = Font(Font.SANS_SERIF, Font.BOLD, 13)
+            foreground = theme.text
+        }, BorderLayout.WEST)
+        header.add(MetaLabel("Ctrl + Enter 快速渲染").apply {
+            font = Font(Font.SANS_SERIF, Font.PLAIN, 11)
+        }, BorderLayout.EAST)
+        card.add(header, BorderLayout.NORTH)
+
+        val body = JPanel(BorderLayout(10, 0)).apply {
+            isOpaque = false
+            border = BorderFactory.createEmptyBorder(8, 0, 0, 0)
+        }
+        val inputWrap = RoundedPanel(14, SurfaceKind.INPUT, outlined = true).apply {
+            border = BorderFactory.createEmptyBorder(2, 2, 2, 2)
+        }
+        inputField.background = theme.input
+        inputField.foreground = theme.text
+        inputField.caretColor = theme.text
+        val fieldScroll = JScrollPane(inputField).apply {
+            border = BorderFactory.createEmptyBorder()
+            isOpaque = false
+            viewport.background = theme.input
+            horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+            verticalScrollBarPolicy = ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED
+            verticalScrollBar.ui = SoftScrollBarUI()
+            verticalScrollBar.unitIncrement = 18
+            preferredSize = Dimension(520, 58)
+        }
+        inputScroll = fieldScroll
+        inputWrap.add(fieldScroll, BorderLayout.CENTER)
+
+        val actions = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS)
+            isOpaque = false
+            border = BorderFactory.createEmptyBorder(0, 2, 0, 0)
+        }
+        actions.add(SoftButton("渲染", ButtonVariant.PRIMARY) {
+            val text = inputField.text
+            if (text.isNotBlank()) state.handleText(text)
+        }.apply {
+            preferredSize = Dimension(88, 40)
+            maximumSize = Dimension(88, 40)
+        })
+        actions.add(Box.createHorizontalStrut(6))
+        actions.add(SoftButton("清空", ButtonVariant.SECONDARY) {
+            inputField.text = ""
+            state.handleText("")
+        }.apply {
+            preferredSize = Dimension(68, 40)
+            maximumSize = Dimension(68, 40)
+        })
+        body.add(inputWrap, BorderLayout.CENTER)
+        body.add(actions, BorderLayout.EAST)
+        card.add(body, BorderLayout.CENTER)
+        return card
+    }
+
+    private fun installInputShortcut() {
+        inputField.inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.CTRL_DOWN_MASK), "render-latex")
+        inputField.actionMap.put("render-latex", object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent?) {
                 val text = inputField.text
                 if (text.isNotBlank()) state.handleText(text)
             }
         })
-        buttons.add(Box.createVerticalStrut(4))
-        buttons.add(JButton("清空").apply {
-            addActionListener {
-                inputField.text = ""
-                state.handleText("")
-            }
-        })
-        p.add(buttons, BorderLayout.EAST)
-        return p
     }
 
     // ---------- 主题应用 ----------
@@ -462,7 +546,6 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
 
     private fun applyTheme() {
         val theme = UiTheme.current()
-        // 同时更新 UIManager，让之后打开的颜色选择器 / 选项对话框也使用当前主题。
         UIManager.put("Panel.background", theme.panel)
         UIManager.put("OptionPane.background", theme.panel)
         UIManager.put("OptionPane.messageForeground", theme.text)
@@ -473,62 +556,90 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
         UIManager.put("CheckBox.foreground", theme.text)
         UIManager.put("ComboBox.background", theme.input)
         UIManager.put("ComboBox.foreground", theme.text)
+        UIManager.put("ComboBox.selectionBackground", theme.accent)
+        UIManager.put("ComboBox.selectionForeground", Color.WHITE)
         UIManager.put("TextArea.background", theme.input)
         UIManager.put("TextArea.foreground", theme.text)
+        UIManager.put("TextArea.caretForeground", theme.text)
         UIManager.put("List.background", theme.input)
         UIManager.put("List.foreground", theme.text)
-        applyThemeRecursive(contentPane, theme)
+        UIManager.put("ColorChooser.background", theme.panel)
+        UIManager.put("ColorChooser.foreground", theme.text)
+        UIManager.put("Slider.background", theme.panel)
+
         contentPane.background = theme.background
-        toolbarRoot?.background = theme.panel
-        resultsPanel.background = theme.panel
-        scroll.background = theme.panel
-        scroll.viewport.background = theme.panel
-        scroll.border = BorderFactory.createLineBorder(theme.border)
+        topRoot?.background = theme.background
+        bottomRoot?.background = theme.background
+        toolbarRoot?.repaint()
+        resultsPanel.background = theme.background
+        scroll.background = theme.background
+        scroll.viewport.background = theme.background
+        scroll.border = BorderFactory.createEmptyBorder()
+        inputScroll?.background = theme.input
+        inputScroll?.viewport?.background = theme.input
+        inputField.background = theme.input
+        inputField.foreground = theme.text
+        inputField.caretColor = theme.text
+        inputField.selectionColor = theme.accent
+        inputScroll?.verticalScrollBar?.ui = SoftScrollBarUI()
+        statusPill?.repaint()
         statusLabel.foreground = if (state.lastError != null) theme.danger else theme.muted
+
+        applyThemeRecursive(contentPane, theme)
         refreshColorButtons()
         repaint()
     }
 
     private fun applyThemeRecursive(component: Component, theme: UiTheme) {
         when (component) {
+            is BrandHeader,
+            is RoundedPanel,
+            is SoftButton,
+            is TogglePill,
+            is AccentSlider,
+            is EmptyStatePanel,
+            is MetaLabel -> Unit
+
             is JScrollPane -> {
-                component.background = theme.panel
-                component.viewport.background = theme.panel
-                component.border = BorderFactory.createLineBorder(theme.border)
+                component.background = if (component === inputScroll) theme.input else theme.background
+                component.viewport.background = if (component === inputScroll) theme.input else theme.background
+                component.border = BorderFactory.createEmptyBorder()
             }
-            is JViewport -> component.background = theme.panel
+
+            is JViewport -> {
+                component.background = if (component === inputScroll?.viewport) theme.input else theme.background
+            }
+
             is JTextArea -> {
                 component.background = theme.input
                 component.foreground = theme.text
                 component.caretColor = theme.text
                 component.selectionColor = theme.accent
-                component.border = BorderFactory.createEmptyBorder(4, 6, 4, 6)
             }
+
             is JComboBox<*> -> {
                 @Suppress("UNCHECKED_CAST")
                 styleCombo(component as JComboBox<String>, theme)
             }
-            is JCheckBox -> {
-                component.background = theme.panel
-                component.foreground = theme.text
-                component.isOpaque = true
+
+            is JLabel -> {
+                if (component === statusLabel) {
+                    component.foreground = if (state.lastError != null) theme.danger else theme.muted
+                } else {
+                    component.foreground = theme.text
+                }
             }
+
             is JButton -> {
                 component.background = theme.surface
                 component.foreground = theme.text
                 component.isOpaque = true
                 component.isFocusPainted = false
-                component.border = BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(theme.border),
-                    BorderFactory.createEmptyBorder(3, 8, 3, 8),
-                )
             }
-            is JLabel -> component.foreground = theme.text
-            is JSlider -> {
-                component.background = theme.panel
-                component.foreground = theme.text
+
+            is JPanel -> {
+                if (component.isOpaque) component.background = theme.background
             }
-            is JPanel -> component.background = theme.panel
         }
         if (component is Container) {
             component.components.forEach { applyThemeRecursive(it, theme) }
@@ -536,12 +647,15 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
     }
 
     private fun styleCombo(combo: JComboBox<String>, theme: UiTheme) {
-        combo.background = theme.input
-        combo.foreground = theme.text
-        combo.border = BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(theme.border),
-            BorderFactory.createEmptyBorder(2, 4, 2, 4),
-        )
+        combo.font = Font(Font.SANS_SERIF, Font.PLAIN, 12)
+        if (combo !is SoftComboBox<*>) {
+            combo.background = theme.input
+            combo.foreground = theme.text
+            combo.border = BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(theme.border),
+                BorderFactory.createEmptyBorder(2, 6, 2, 6),
+            )
+        }
         combo.renderer = object : DefaultListCellRenderer() {
             override fun getListCellRendererComponent(
                 list: JList<*>?,
@@ -551,13 +665,16 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
                 cellHasFocus: Boolean,
             ): Component {
                 val c = super.getListCellRendererComponent(
-                    list, value, index, isSelected, cellHasFocus
+                    list, value, index, isSelected, cellHasFocus,
                 ) as JLabel
                 c.background = if (isSelected) theme.accent else theme.input
                 c.foreground = if (isSelected) Color.WHITE else theme.text
+                c.border = BorderFactory.createEmptyBorder(5, 8, 5, 8)
+                c.isOpaque = true
                 return c
             }
         }
+        combo.repaint()
     }
 
     // ---------- 渲染结果 ----------
@@ -573,12 +690,12 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
             if (state.settings.autoShowWindow) showAndFront()
             flash(
                 if (state.settings.autoCopyImage) "图片已复制，可直接 Ctrl+V 发送"
-                else "已渲染 ${state.renders.size} 个公式：点「复制图片」或把图片拖进聊天窗口"
+                else "已渲染 ${state.renders.size} 个公式：点「复制图片」或把图片拖进聊天窗口",
             )
         }
     }
 
-    /** 让外部（托盘）同步"监听"复选框状态。 */
+    /** 让外部（托盘）同步"监听"胶囊状态。 */
     fun syncListeningCheckbox() {
         SwingUtilities.invokeLater {
             listenCheck?.isSelected = state.settings.enabled
@@ -588,13 +705,13 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
 
     private fun rebuild() {
         val theme = UiTheme.current()
-        resultsPanel.background = theme.panel
+        resultsPanel.background = theme.background
         resultsPanel.removeAll()
         val cands = state.candidates
         val renders = state.renders
 
         if (cands.isEmpty()) {
-            resultsPanel.add(placeholder())
+            resultsPanel.add(EmptyStatePanel())
         } else {
             cands.forEachIndexed { i, c ->
                 val pane = PreviewPane(
@@ -608,42 +725,17 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
                     },
                     onSave = { savePane(it) },
                 ).apply {
-                    maximumSize = Dimension(Int.MAX_VALUE, 280)
+                    maximumSize = Dimension(Int.MAX_VALUE, 300)
                     alignmentX = LEFT_ALIGNMENT
                 }
                 resultsPanel.add(pane)
-                resultsPanel.add(Box.createVerticalStrut(10))
+                resultsPanel.add(Box.createVerticalStrut(14))
             }
         }
         resultsPanel.revalidate()
         resultsPanel.repaint()
         refreshStatus()
     }
-
-    private fun placeholder(): JPanel {
-        val theme = UiTheme.current()
-        val p = JPanel()
-        p.layout = BoxLayout(p, BoxLayout.Y_AXIS)
-        p.background = theme.panel
-        p.add(JLabel("剪贴板里还没有公式").apply {
-            font = font.deriveFont(15f)
-            foreground = theme.muted
-            alignmentX = CENTER_ALIGNMENT
-        })
-        p.add(Box.createVerticalStrut(10))
-        p.add(JLabel(hintHtml(theme)).apply {
-            foreground = theme.muted
-            alignmentX = CENTER_ALIGNMENT
-        })
-        p.add(Box.createVerticalStrut(40))
-        return p
-    }
-
-    private fun hintHtml(theme: UiTheme): String =
-        "<html><div style='color:${theme.mutedHtml()};font-size:12px;text-align:center'>" +
-            "复制包含 <b>\$…\$</b>、<b>\$\$…\$\$</b>、<b>\\(…\\)</b>、<b>\\[…\\]</b> 的文本，<br>" +
-            "或裸命令如 <b>\\frac{1}{2}</b>，这里会出现可复制、可拖拽的图片。" +
-            "</div></html>"
 
     private fun copyPane(pane: PreviewPane) {
         val img = pane.image ?: run {
@@ -652,7 +744,7 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
         }
         val rendered = state.renders.firstOrNull { it.image === img } ?: return
         if (state.clipboard.copyImage(rendered)) {
-            flash("图片已复制，可直接 Ctrl+V（也可把图片拖进微信/QQ）")
+            flash("图片已复制，可直接 Ctrl+V（也可拖进微信 / QQ）")
         } else {
             flash("复制失败：剪贴板被其他程序占用")
         }
@@ -680,7 +772,7 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
     // ---------- 状态栏 / 窗口 ----------
 
     private fun flash(msg: String) {
-        statusLabel.text = " $msg"
+        statusLabel.text = msg
         statusLabel.foreground = UiTheme.current().ok
         flashTimer.restart()
     }
@@ -688,11 +780,11 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
     private fun refreshStatus() {
         val theme = UiTheme.current()
         statusLabel.text = when {
-            state.lastError != null -> " 渲染失败：${state.lastError}"
-            state.renders.isNotEmpty() -> " 已渲染 ${state.renders.size} 个公式" +
+            state.lastError != null -> "渲染失败：${state.lastError}"
+            state.renders.isNotEmpty() -> "已渲染 ${state.renders.size} 个公式" +
                 if (state.isListening) " · 监听中" else " · 监听已暂停"
             state.isListening -> STATUS_IDLE
-            else -> " 监听已暂停：勾选「监听剪贴板」开始"
+            else -> "监听已暂停：打开右上角「监听剪贴板」开始"
         }
         statusLabel.foreground = if (state.lastError != null) theme.danger else theme.muted
     }
@@ -711,7 +803,7 @@ class MainFrame(private val state: AppState) : JFrame("LaTeX → 图片") {
     private fun fmt(v: Float) = String.format("%.1fx", v)
 
     private companion object {
-        const val STATUS_IDLE = " 监听中，等待包含 LaTeX 的复制操作…"
+        const val STATUS_IDLE = "监听中，等待包含 LaTeX 的复制操作…"
         val THEME_MODES = arrayOf("auto", "light", "dark")
         val THEME_LABELS = arrayOf("自动（跟随系统）", "浅色", "深色")
         val BACKGROUND_MODES = arrayOf("auto", "transparent", "white", "dark", "custom")

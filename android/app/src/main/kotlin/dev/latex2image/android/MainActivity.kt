@@ -440,11 +440,12 @@ class MainActivity : AppCompatActivity() {
     private fun paintColorButton(button: MaterialButton, color: Int, labelRes: Int) {
         val rgb = color and 0xFFFFFF
         val opaque = 0xFF000000.toInt() or rgb
+        val light = AutoPalette.luminance(opaque) > 0.58
         button.text = getString(labelRes)
         button.backgroundTintList = ColorStateList.valueOf(opaque)
-        button.setTextColor(
-            if (AutoPalette.luminance(opaque) > 0.58) Color.rgb(15, 23, 42) else Color.WHITE,
-        )
+        button.setTextColor(if (light) Color.rgb(15, 23, 42) else Color.WHITE)
+        button.strokeWidth = (resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        button.strokeColor = ColorStateList.valueOf(if (light) 0x24000000 else 0x40FFFFFF)
         button.isAllCaps = false
     }
 

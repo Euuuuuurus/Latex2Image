@@ -19,6 +19,7 @@
 - **自动上色**：根据公式内容稳定生成三色渐变，深色模式下自动提亮；同一公式每次颜色一致。
 - **自定义颜色与描边**：主色、渐变辅色、背景色、描边色、描边宽度均可调；描边可按背景明暗自动选择对比色。
 - **直接转发**：复制图片后 `Ctrl+V`、把预览拖进微信/QQ/钉钉/Word，或通过系统分享面板转发。
+- **统一视觉语言**：圆角卡片、品牌渐变、柔光空状态、胶囊切换、可视化色板与深色主题贯穿 Windows 与 Android。
 - **轻量离线**：Windows fat-jar 约 3 MB、Android release APK 约 2.2 MB；不依赖完整 TeX 发行版。
 
 | 浅色自动上色 | 深色自动上色 | 自定义颜色与描边 |
@@ -52,10 +53,10 @@ android/   Kotlin + AndroidX：前台焦点抓取、快捷磁贴、系统分享�
 
 | 文件 | 说明 |
 |---|---|
-| `LaTeX2Image-0.2.0-windows.zip` | Windows 免安装绿色版，解压后运行 `LaTeX2Image.exe` |
-| `LaTeX2Image-0.2.0.msi` | Windows 安装包，带开始菜单与桌面快捷方式 |
-| `LaTeX2Image-0.2.0-windows-all.jar` | 单文件可执行 jar，需要本机 JDK 17+ |
-| `LaTeX2Image-0.2.0-android.apk` | 已签名 Android 安装包，支持 Android 7.0（API 24）及以上 |
+| `LaTeX2Image-0.2.1-windows.zip` | Windows 免安装绿色版，解压后运行 `LaTeX2Image.exe` |
+| `LaTeX2Image-0.2.1.msi` | Windows 安装包，带开始菜单与桌面快捷方式 |
+| `LaTeX2Image-0.2.1-windows-all.jar` | 单文件可执行 jar，需要本机 JDK 17+ |
+| `LaTeX2Image-0.2.1-android.apk` | 已签名 Android 安装包，支持 Android 7.0（API 24）及以上 |
 
 程序运行时不访问网络；Windows 端依赖与字体全部打进产物，Android 端也不申请网络权限。
 
@@ -64,7 +65,7 @@ android/   Kotlin + AndroidX：前台焦点抓取、快捷磁贴、系统分享�
 ### 图形界面
 
 ```bash
-java -jar desktop/build/libs/latex2image-0.2.0-all.jar
+java -jar desktop/build/libs/latex2image-0.2.1-all.jar
 ```
 
 或运行打包后的 `LaTeX2Image.exe`。顶部两行工具栏提供：
@@ -81,24 +82,24 @@ java -jar desktop/build/libs/latex2image-0.2.0-all.jar
 
 ```bash
 # 默认渲染（兼容旧版：黑色、透明背景、无描边）
-java -jar desktop/build/libs/latex2image-0.2.0-all.jar \
+java -jar desktop/build/libs/latex2image-0.2.1-all.jar \
   --render "\int_0^\infty e^{-x^2}dx" --out gauss.png
 
 # 自动上色 + 自动背景 + 3px 描边 + 深色主题配色
-java -jar desktop/build/libs/latex2image-0.2.0-all.jar \
+java -jar desktop/build/libs/latex2image-0.2.1-all.jar \
   --render "\frac{-b \pm \sqrt{b^2-4ac}}{2a}" \
   --auto-color --background auto --outline-width 3 --dark --out formula.png
 
 # 自定义主色、辅色、背景与描边
-java -jar desktop/build/libs/latex2image-0.2.0-all.jar \
+java -jar desktop/build/libs/latex2image-0.2.1-all.jar \
   --render "E=mc^2" --color 2563EB --accent DB2777 \
   --background F8FAFC --outline 0F172A --outline-width 2 --out custom.png
 
 # 读取当前剪贴板 -> 渲染 -> 把图片写回剪贴板，跑完即退
-java -jar desktop/build/libs/latex2image-0.2.0-all.jar --clipboard
+java -jar desktop/build/libs/latex2image-0.2.1-all.jar --clipboard
 
 # 同时存文件；不传外观参数时仍是经典黑色透明 PNG
-java -jar desktop/build/libs/latex2image-0.2.0-all.jar \
+java -jar desktop/build/libs/latex2image-0.2.1-all.jar \
   --clipboard --out "$HOME/Pictures/formula.png"
 ```
 
@@ -144,9 +145,9 @@ bash scripts/package-windows.sh --msi  # MSI（首次自动下载 WiX 3.14）
 
 产物：
 
-- `desktop/build/libs/latex2image-0.2.0-all.jar`
+- `desktop/build/libs/latex2image-0.2.1-all.jar`
 - `desktop/build/dist/LaTeX2Image/`
-- `desktop/build/dist/msi/LaTeX2Image-0.2.0.msi`
+- `desktop/build/dist/msi/LaTeX2Image-0.2.1.msi`
 
 ### Android
 
@@ -185,7 +186,7 @@ bash scripts/build-desktop.sh
 ./gradlew --no-daemon :core:test :desktop:test --rerun-tasks
 ```
 
-`core` 当前有 17 个单元测试，覆盖定界符、多公式、裸命令、矩阵、价格误判、跨行美元符、零宽字符、双反斜杠修复，以及自动调色板的稳定性与深浅色适配；`desktop` 有 2 个渲染测试，验证渐变上色、描边尺寸与透明抗锯齿边缘。Android 通过 `srcDir("../../core/src/main/kotlin")` 直接编译同一份 `core` 源码，不是复制副本。
+`core` 当前有 17 个单元测试，覆盖定界符、多公式、裸命令、矩阵、价格误判、跨行美元符、零宽字符、双反斜杠修复，以及自动调色板的稳定性与深浅色适配；`desktop` 有 3 个测试，覆盖渐变上色、描边尺寸、透明抗锯齿边缘，以及自定义 UI 组件在浅色/深色主题下的离屏绘制。Android 通过 `srcDir("../../core/src/main/kotlin")` 直接编译同一份 `core` 源码，不是复制副本。
 
 ## 已知说明
 

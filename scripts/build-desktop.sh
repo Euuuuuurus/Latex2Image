@@ -10,7 +10,7 @@ resolve_gradle "$ROOT"
 
 "${GRADLE_CMD[@]}" --no-daemon :core:test :desktop:fatJar "$@"
 
-JAR="$ROOT/desktop/build/libs/latex2image-0.2.0-all.jar"
+JAR="$ROOT/desktop/build/libs/latex2image-0.2.1-all.jar"
 echo
 echo "JAR:  $JAR"
 echo "运行:     java -jar \"$JAR\""

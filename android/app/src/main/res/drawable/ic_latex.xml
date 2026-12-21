@@ -4,10 +4,13 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#2563EB"
-        android:pathData="M24,24h60a8,8 0 0 1 8,8v44a8,8 0 0 1 -8,8h-60a8,8 0 0 1 -8,-8v-44a8,8 0 0 1 8,-8z" />
-    <!-- ∑ 造型 -->
+        android:fillColor="#4F46E5"
+        android:pathData="M24,20h60a12,12 0 0 1 12,12v44a12,12 0 0 1 -12,12h-60a12,12 0 0 1 -12,-12v-44a12,12 0 0 1 12,-12z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M40,36h28v7h-20l8,11l-8,11h20v7h-28v-8l9,-12l-9,-12z" />
+        android:fillAlpha="0.16"
+        android:pathData="M26,28c6,-5 22,-7 35,-4c8,2 7,8 -2,10c-12,3 -27,2 -35,0c-3,-1 -2,-4 2,-6z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M40,39h28v7h-20l8,11l-8,11h20v7h-28v-8l9,-12l-9,-12z" />
 </vector>

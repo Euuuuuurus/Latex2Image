@@ -1,17 +1,29 @@
 <resources>
     <string name="app_name">LaTeX 图片</string>
     <string name="share_target_label">LaTeX → 图片</string>
+    <string name="toolbar_subtitle">公式，即刻成图</string>
 
+    <string name="hero_title">把公式变成图片</string>
+    <string name="hero_subtitle">复制、渲染、转发，全程离线</string>
+    <string name="hero_chip_auto_color">自动上色</string>
+    <string name="hero_chip_dark">深色模式</string>
+    <string name="hero_chip_offline">轻量离线</string>
+
+    <string name="composer_title">编辑公式</string>
+    <string name="composer_hint_short">支持 $…$ · $$…$$ · 裸命令</string>
     <string name="hint_input">粘贴或输入 LaTeX，例如 \frac{1}{2}</string>
     <string name="btn_render">渲染</string>
     <string name="btn_paste">读剪贴板</string>
-    <string name="btn_share">分享图片</string>
-    <string name="btn_copy">复制图片</string>
-    <string name="btn_save">存到相册</string>
+    <string name="btn_share">分享</string>
+    <string name="btn_copy">复制</string>
+    <string name="btn_save">存相册</string>
     <string name="btn_clear">清空</string>
 
     <string name="sw_auto_monitor">切回本应用时自动读取剪贴板</string>
     <string name="style_title">渲染样式</string>
+    <string name="style_live_badge">自动适配</string>
+    <string name="style_color_caption">公式配色</string>
+    <string name="style_background_caption">背景模式</string>
     <string name="sw_auto_color">自动上色（随公式生成渐变）</string>
     <string name="sw_outline">描边</string>
     <string name="label_background">背景</string>
@@ -46,6 +58,7 @@
     <string name="status_monitoring">自动读取已开启，切回本应用即可抓取公式</string>
 
     <string name="share_rendering">正在生成公式图片…</string>
+    <string name="share_subtitle">马上调起分享面板</string>
 
     <string name="toast_saved">已保存到相册</string>
     <string name="toast_save_failed">保存失败</string>

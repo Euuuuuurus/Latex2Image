@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.Sync
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -52,6 +53,17 @@ tasks.named("assemble") { dependsOn(fatJar) }
 
 val distDir = layout.buildDirectory.dir("dist")
 val installerDir = layout.buildDirectory.dir("dist/msi")
+val jpackageInputDir = layout.buildDirectory.dir("jpackage-input")
+
+// jpackage 会把 --input 目录里的所有 jar 都打进运行时；先同步到独立目录，
+// 只保留当前版本，避免历史版本累积导致安装包越来越大。
+val stageJar = tasks.register<Sync>("stageJar") {
+    group = "distribution"
+    description = "准备只含当前版本 jar 的 jpackage 输入目录"
+    dependsOn(fatJar)
+    into(jpackageInputDir)
+    from(fatJar.flatMap { it.archiveFile })
+}
 
 // jpackage 默认把整套 JDK 打进 runtime（实测约 129MB）。
 // 本程序只用 AWT/Swing/ImageIO/Preferences，显式列模块可让 jlink 裁掉
@@ -95,8 +107,8 @@ fun jpackageArgs(jar: java.io.File, type: String, dest: java.io.File): List<Stri
 tasks.register<Exec>("packageAppImage") {
     group = "distribution"
     description = "生成绿色目录版（jlink 裁剪运行时）"
-    dependsOn(fatJar)
-    val jar = fatJar.get().archiveFile.get().asFile
+    dependsOn(stageJar)
+    val jar = jpackageInputDir.get().file(fatJar.get().archiveFile.get().asFile.name).asFile
     val dest = distDir.get().asFile
     inputs.file(jar)
     inputs.file(appIcon)
@@ -114,8 +126,8 @@ tasks.register<Exec>("packageAppImage") {
 tasks.register<Exec>("packageInstaller") {
     group = "distribution"
     description = "生成 Windows .msi 安装包"
-    dependsOn(fatJar, ":setupWix")
-    val jar = fatJar.get().archiveFile.get().asFile
+    dependsOn(stageJar, ":setupWix")
+    val jar = jpackageInputDir.get().file(fatJar.get().archiveFile.get().asFile.name).asFile
     val wix = rootProject.file(".tools/wix314")
     val dest = installerDir.get().asFile
     inputs.file(jar)

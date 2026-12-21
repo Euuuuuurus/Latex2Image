@@ -3,6 +3,7 @@ package dev.latex2image.desktop
 import java.awt.CheckboxMenuItem
 import java.awt.Color
 import java.awt.Font
+import java.awt.GradientPaint
 import java.awt.Graphics2D
 import java.awt.Image
 import java.awt.MenuItem
@@ -122,8 +123,13 @@ class TrayMenu(
         val g: Graphics2D = img.createGraphics()
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
-        g.color = Color(0x2563EB.toInt())
+        g.paint = GradientPaint(
+            0f, 0f, Color(0x2563EB.toInt()),
+            size.toFloat(), size.toFloat(), Color(0x7C3AED.toInt()),
+        )
         g.fillRoundRect(0, 0, size, size, 5, 5)
+        g.color = Color(255, 255, 255, 48)
+        g.fillOval(2, 2, 7, 5)
         g.color = Color.WHITE
         g.font = Font(Font.SANS_SERIF, Font.BOLD, 12)
         val fm = g.fontMetrics
